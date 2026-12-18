@@ -1,0 +1,10 @@
+{
+  "name": "theos-sr-management-portal",
+  "version": "6.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "python build_static.py && python build_single.py"
+  }
+}

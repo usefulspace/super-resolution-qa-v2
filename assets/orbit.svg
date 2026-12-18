@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="260" viewBox="0 0 660 260" fill="none">
+<defs>
+  <radialGradient id="planet" cx=".29" cy=".16" r=".86"><stop stop-color="#216e92"/><stop offset=".55" stop-color="#103951"/><stop offset="1" stop-color="#081a2b"/></radialGradient>
+  <radialGradient id="halo"><stop offset=".79" stop-color="#14acd4" stop-opacity="0"/><stop offset=".91" stop-color="#28d0e6" stop-opacity=".19"/><stop offset="1" stop-color="#28d0e6" stop-opacity="0"/></radialGradient>
+  <linearGradient id="goldFront" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#f9d78b"/><stop offset=".44" stop-color="#b68a43"/><stop offset=".65" stop-color="#dfb568"/><stop offset="1" stop-color="#99703a"/></linearGradient>
+  <linearGradient id="goldSide" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#edd6a1"/><stop offset="1" stop-color="#8e6633"/></linearGradient>
+  <linearGradient id="silver" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#f9fcfe"/><stop offset=".25" stop-color="#a9bcc2"/><stop offset=".55" stop-color="#f2f5f3"/><stop offset=".85" stop-color="#84979c"/><stop offset="1" stop-color="#d9e5e4"/></linearGradient>
+  <pattern id="cells" width="10" height="10" patternUnits="userSpaceOnUse"><rect x=".5" y=".5" width="9" height="9" rx="1" fill="#102c52" stroke="#557597" stroke-width=".45"/><path d="M2 3H8M2 6H8" stroke="#31577e" stroke-width=".3"/></pattern>
+  <pattern id="stars" width="37" height="37" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".6" fill="#8bbed1" opacity=".35"/></pattern>
+  <clipPath id="globe"><circle cx="482" cy="133" r="107"/></clipPath>
+  <marker id="arrow" markerWidth="5" markerHeight="5" refX="3.5" refY="2.5" orient="auto"><path d="M0 0L4 2.5L0 5" fill="none" stroke="#88e4ee" stroke-width="1"/></marker>
+</defs>
+<rect width="660" height="260" fill="url(#stars)" opacity=".36"/>
+<!-- A schematic steep, near-polar orbit; not a live or scale-accurate trajectory. -->
+<g transform="rotate(9 482 133)"><ellipse cx="482" cy="133" rx="68" ry="124" stroke="#60dbea" stroke-width="1.2" stroke-opacity=".35" stroke-dasharray="4 5"/></g>
+<circle cx="482" cy="133" r="120" fill="url(#halo)"/>
+<circle cx="482" cy="133" r="107" fill="url(#planet)" stroke="#53bfd9" stroke-opacity=".7" stroke-width="1.1"/>
+<g clip-path="url(#globe)" stroke="#85d0e0" stroke-opacity=".24" stroke-width=".65">
+  <ellipse cx="482" cy="133" rx="107" ry="24"/><ellipse cx="482" cy="133" rx="107" ry="58"/><ellipse cx="482" cy="133" rx="107" ry="85"/>
+  <ellipse cx="482" cy="133" rx="26" ry="107"/><ellipse cx="482" cy="133" rx="58" ry="107"/><ellipse cx="482" cy="133" rx="86" ry="107"/>
+  <path d="M375 133H589M482 26V240"/>
+  <g fill="#438e98" fill-opacity=".5" stroke="#6bc5c9" stroke-opacity=".5">
+    <path d="M445 44l18-5 24 14 7-3 23 10 24 6 16 12 18 4 6 16-13 6-1 13-9 7-19-6-12 9-8-4-15-17-10 3-2 13-18-8-7-13-14-8-9-15-22-11z"/>
+    <path d="M452 108l18 3 15 11 1 20-11 17-7 20-14 13-11-15-1-19-11-17 6-21z"/>
+    <path d="M522 126l9 5 7 13 8 8-1 6-10-3-8-14zM532 165l12-3 9 10-6 4-13-6zM552 185l24-13 8 13-2 18-25 4-9-9z"/>
+    <path d="M381 107l14 2 10 13-8 15-15-5zM390 146l15 5 9 19-6 13-13 21-8-12-5-19z"/>
+    <path d="M422 222l22 5 18-4 22 8 22-5 28 5 14 7H410z"/>
+  </g>
+</g>
+<!-- Front arc of the same near-polar orbital plane. -->
+<g transform="rotate(9 482 133)">
+  <path d="M482 9A68 124 0 0 1 482 257" stroke="#8de9f1" stroke-width="1.8" stroke-opacity=".88" marker-end="url(#arrow)"/>
+  <path d="M482 257A68 124 0 0 1 482 9" stroke="#55c5dd" stroke-width="1.1" stroke-dasharray="4 6" stroke-opacity=".43"/>
+</g>
+<!-- THEOS-2-inspired technical vector: gold multilayer-insulation bus, circular optical cover, opposed blue solar wings. -->
+<g transform="translate(430 55) rotate(8) scale(.94)">
+  <path d="M-28 -4L-41 -4M27 1L40 1" stroke="#aabcc1" stroke-width="3"/>
+  <!-- Solar-wing planes in perspective -->
+  <g transform="matrix(1 .09 -.32 .82 -97 -26)">
+    <rect width="67" height="43" rx="1" fill="#b0b7b0" stroke="#c6d5d9" stroke-width="1.2"/>
+    <rect x="2" y="2" width="63" height="39" fill="url(#cells)"/>
+    <path d="M2 21.5H65M33.5 2V41" stroke="#7a8b8f" stroke-width=".75"/>
+    <circle cx="33" cy="21" r="2.4" fill="#c5ac71"/>
+  </g>
+  <g transform="matrix(1 .14 -.34 .91 34 -20)">
+    <rect width="86" height="49" rx="1" fill="#b6b6a9" stroke="#cbd7d8" stroke-width="1.2"/>
+    <rect x="2" y="2" width="82" height="45" fill="url(#cells)"/>
+    <path d="M2 24.5H84M43 2V47" stroke="#7a8b8f" stroke-width=".75"/>
+    <circle cx="43" cy="24.5" r="2.4" fill="#c5ac71"/>
+  </g>
+  <!-- Cuboid spacecraft bus, gold thermal blanket -->
+  <path d="M-31 -13L-9 -33 34 -18 32 16 7 36 -29 21Z" fill="#bb934e" stroke="#edcd8d" stroke-width="1"/>
+  <path d="M-31 -13L7 1 7 36 -29 21Z" fill="url(#goldFront)" stroke="#d8b87d" stroke-width=".9"/>
+  <path d="M7 1L34 -18 32 16 7 36Z" fill="url(#goldSide)" stroke="#b28c50" stroke-width=".9"/>
+  <path d="M-31 -13L-9 -33 34 -18 7 1Z" fill="#d4b475" stroke="#f0d49c" stroke-width=".9"/>
+  <g stroke="#f4dda3" stroke-width=".7" opacity=".8"><path d="M-25 -7l9 4-2 8 12 4-2 7 11 7M-28 15l11-4 5 5 9-1M12 7l9-8 6 2-7 8 5 5-12 10M14 27l7-3 6-7"/><path d="M-21 -14l5-5 16 3M20-18l7 1-9 8"/></g>
+  <!-- Large silver circular optical instrument cover, shown obliquely. -->
+  <ellipse cx="1" cy="-15" rx="25" ry="16.5" transform="rotate(-8 1 -15)" fill="#a5b4b6" stroke="#e7eff0" stroke-width="1.2"/>
+  <ellipse cx="1" cy="-17" rx="23" ry="15" transform="rotate(-8 1 -17)" fill="url(#silver)" stroke="#f6faf9" stroke-width=".7"/>
+  <ellipse cx="1" cy="-17" rx="17" ry="10" transform="rotate(-8 1 -17)" fill="#8e938c" stroke="#d8e3de" stroke-width=".6"/>
+  <g fill="#eaece8"><circle cx="-12" cy="-20" r="1.5"/><circle cx="10" cy="-25" r="1.5"/><circle cx="13" cy="-12" r="1.5"/><circle cx="-8" cy="-9" r="1.5"/></g>
+  <path d="M-12 1l7 2-1 4-7-2z" fill="#233547" stroke="#e7d398" stroke-width=".6"/>
+  <circle cx="-19" cy="12" r="3.3" fill="#d8e6e8" stroke="#b2c6c9" stroke-width=".7"/>
+  <path d="M28 0l10 11-4 5M-28 16l-5 2" stroke="#e6c987" stroke-width="1.2"/>
+</g>
+<g fill="#b3eaff"><circle cx="220" cy="38" r="1.2"/><circle cx="310" cy="175" r="1.15"/><circle cx="605" cy="34" r="1.3"/><circle cx="630" cy="151" r=".9"/><circle cx="335" cy="24" r=".9"/></g>
+</svg>

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {piqe,mscn,scores,niqe,brisque} from '../assets/metrics.js';
+const W=192,H=192;
+const texture=Float32Array.from({length:W*H},(_,i)=>{let x=i%W,y=Math.floor(i/W);return 128+45*Math.sin(x*.23)+35*Math.cos(y*.19)+20*Math.sin(x*y*.018)});
+test('constant signal: MSCN zero; PIQE no active blocks is 100',()=>{let a=new Float32Array(W*H).fill(100);assert.ok(mscn(a,W,H).every(x=>Math.abs(x)<1e-5));assert.equal(piqe(a,W,H),100)});
+test('PIQE is deterministic finite and reacts to image content',()=>{let p=piqe(texture,W,H);assert.ok(Number.isFinite(p)&&p>=0&&p<=100);assert.equal(p,piqe(texture,W,H));assert.notEqual(p,100)});
+test('missing trained models fail closed, no substitute score',()=>{let r=scores(texture,W,H,1,null);assert.equal(r.values[0],null);assert.equal(r.values[1],null);assert.ok(Number.isFinite(r.values[2]));assert.equal(r.errors.length,2)});
+test('real upstream models integration', {skip:!fs.existsSync('data/trained.json')},()=>{let model=JSON.parse(fs.readFileSync('data/trained.json','utf8'));let n=niqe(texture,W,H,model.niqe),b=brisque(texture,W,H,model.brisque);assert.ok(Number.isFinite(n)&&n>=0);assert.ok(Number.isFinite(b)&&b>=0&&b<=100);console.log('Actual model smoke scores:',n,b,piqe(texture,W,H))});
