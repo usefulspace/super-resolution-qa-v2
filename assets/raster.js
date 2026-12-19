@@ -310,17 +310,8 @@ export async function cropTiff(r, x, y, w, h, onProgress = () => {}, options = {
 
 export async function previewRaster(r, bands, w, h) {
   if (!r.im) return read(r, 0, 0, r.w, r.h, bands, w, h);
-  // Keep working windows bounded; extremely large compressed source strips can still require high RAM.
-  let out = new Float32Array(w * h * bands.length);
-  let step = Math.max(1, Math.min(32, Math.floor(((4e6 / (Math.max(1, r.w) * bands.length)) * h) / r.h)));
-  for (let y = 0; y < h; y += step) {
-    let end = Math.min(h, y + step),
-      sy = Math.floor((y * r.h) / h),
-      ey = Math.max(sy + 1, Math.floor((end * r.h) / h)),
-      a = await read(r, 0, sy, r.w, ey - sy, bands, w, end - y);
-    out.set(a, y * w * bands.length);
-  }
-  return out;
+  // Reader groups sampled rows by tile/strip; decode each block once per preview.
+  return read(r, 0, 0, r.w, r.h, bands, w, h);
 }
 
 export async function cropBitmap(r, x, y, w, h, shape = null) {

@@ -495,13 +495,29 @@ $('cropNoDataRule').onchange = () => {
   draw();
 };
 let openSeq = 0;
+let cropPreviewTask=null, cropPreviewCancel=null;
+function cropPreviewWorker(file,bands,w,h,seq){
+  if(!window.CROP_PREVIEW_SOURCE) return previewRaster(r,bands,w,h);
+  $('cropMsg').textContent='Decoding preview in background…';
+  return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(new Blob([window.CROP_PREVIEW_SOURCE],{type:'text/javascript'}));
+    const task=new Worker(url); URL.revokeObjectURL(url); cropPreviewTask=task;
+    const finish=(err,value)=>{clearTimeout(timer);task.terminate();if(cropPreviewTask===task){cropPreviewTask=null;cropPreviewCancel=null;}err?reject(Error(err)):resolve(value)};
+    cropPreviewCancel=()=>finish('Preview cancelled');
+    const timer=setTimeout(()=>finish('Preview timed out. Try a tiled GeoTIFF or a smaller image.'),180000);
+    task.onmessage=({data})=>finish(data.error,data.raw);
+    task.onerror=e=>finish(e.message||'Preview worker failed');
+    task.postMessage({file,bands,w,h});
+  });
+}
 $('cropFile').onchange = async () => {
   let f = $('cropFile').files[0];
   if (!f) return;
   let seq = ++openSeq;
   lastValid = null;
   try {
-    $('cropMsg').textContent = 'Loading…';
+    $('cropMsg').textContent = 'Reading TIFF header…';
+    cropPreviewCancel?.();
     $('exportCrop').disabled = $('cropGeo').disabled = $('cropMap').disabled = true;
     serial++;
     highTile = null;
@@ -520,7 +536,7 @@ $('cropFile').onchange = async () => {
     baseH = Math.max(1, Math.round(r.h * p));
     baseBands = r.n >= 3 ? [0, 1, 2] : [0];
     nodata = r.im?.getGDALNoData() ?? null;
-    let raw = await previewRaster(r, baseBands, baseW, baseH);
+    let raw = await cropPreviewWorker(f, baseBands, baseW, baseH, seq);
     if (seq !== openSeq) return;
     baseRaw = raw;
     view = { zoom: 1, cx: r.w / 2, cy: r.h / 2 };
@@ -827,6 +843,8 @@ $('run').onclick = async () => {
       } else if (d.type === 'row') {
         reportFiles.set(d.row, batch[d.i - 1]);
         rows.push(d.row);
+        d.row.fileKey=JSON.stringify([batch[d.i-1]?.name,batch[d.i-1]?.size,batch[d.i-1]?.lastModified]);
+        window.saveQualityAuto?.(d.row, batch[d.i - 1], settings, sources);
         $('progress').value = d.i / d.total;
         if (current === null) current = 0;
         render();

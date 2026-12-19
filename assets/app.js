@@ -884,17 +884,8 @@ async function cropTiff(r, x, y, w, h, onProgress = () => {}, options = {}) {
 
 async function previewRaster(r, bands, w, h) {
   if (!r.im) return read(r, 0, 0, r.w, r.h, bands, w, h);
-  // Keep working windows bounded; extremely large compressed source strips can still require high RAM.
-  let out = new Float32Array(w * h * bands.length);
-  let step = Math.max(1, Math.min(32, Math.floor(((4e6 / (Math.max(1, r.w) * bands.length)) * h) / r.h)));
-  for (let y = 0; y < h; y += step) {
-    let end = Math.min(h, y + step),
-      sy = Math.floor((y * r.h) / h),
-      ey = Math.max(sy + 1, Math.floor((end * r.h) / h)),
-      a = await read(r, 0, sy, r.w, ey - sy, bands, w, end - y);
-    out.set(a, y * w * bands.length);
-  }
-  return out;
+  // Reader groups sampled rows by tile/strip; decode each block once per preview.
+  return read(r, 0, 0, r.w, r.h, bands, w, h);
 }
 
 async function cropBitmap(r, x, y, w, h, shape = null) {
@@ -2152,13 +2143,29 @@ $('cropNoDataRule').onchange = () => {
   draw();
 };
 let openSeq = 0;
+let cropPreviewTask=null, cropPreviewCancel=null;
+function cropPreviewWorker(file,bands,w,h,seq){
+  if(!window.CROP_PREVIEW_SOURCE) return previewRaster(r,bands,w,h);
+  $('cropMsg').textContent='Decoding preview in background…';
+  return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(new Blob([window.CROP_PREVIEW_SOURCE],{type:'text/javascript'}));
+    const task=new Worker(url); URL.revokeObjectURL(url); cropPreviewTask=task;
+    const finish=(err,value)=>{clearTimeout(timer);task.terminate();if(cropPreviewTask===task){cropPreviewTask=null;cropPreviewCancel=null;}err?reject(Error(err)):resolve(value)};
+    cropPreviewCancel=()=>finish('Preview cancelled');
+    const timer=setTimeout(()=>finish('Preview timed out. Try a tiled GeoTIFF or a smaller image.'),180000);
+    task.onmessage=({data})=>finish(data.error,data.raw);
+    task.onerror=e=>finish(e.message||'Preview worker failed');
+    task.postMessage({file,bands,w,h});
+  });
+}
 $('cropFile').onchange = async () => {
   let f = $('cropFile').files[0];
   if (!f) return;
   let seq = ++openSeq;
   lastValid = null;
   try {
-    $('cropMsg').textContent = 'Loading…';
+    $('cropMsg').textContent = 'Reading TIFF header…';
+    cropPreviewCancel?.();
     $('exportCrop').disabled = $('cropGeo').disabled = $('cropMap').disabled = true;
     serial++;
     highTile = null;
@@ -2177,7 +2184,7 @@ $('cropFile').onchange = async () => {
     baseH = Math.max(1, Math.round(r.h * p));
     baseBands = r.n >= 3 ? [0, 1, 2] : [0];
     nodata = r.im?.getGDALNoData() ?? null;
-    let raw = await previewRaster(r, baseBands, baseW, baseH);
+    let raw = await cropPreviewWorker(f, baseBands, baseW, baseH, seq);
     if (seq !== openSeq) return;
     baseRaw = raw;
     view = { zoom: 1, cx: r.w / 2, cy: r.h / 2 };
@@ -2484,6 +2491,8 @@ $('run').onclick = async () => {
       } else if (d.type === 'row') {
         reportFiles.set(d.row, batch[d.i - 1]);
         rows.push(d.row);
+        d.row.fileKey=JSON.stringify([batch[d.i-1]?.name,batch[d.i-1]?.size,batch[d.i-1]?.lastModified]);
+        window.saveQualityAuto?.(d.row, batch[d.i - 1], settings, sources);
         $('progress').value = d.i / d.total;
         if (current === null) current = 0;
         render();
@@ -7199,6 +7208,7 @@ function xlsxReport(rows){
  let unionKey='',task=null;
  const complete=r=>['Pending QC','QC Passed','QC Failed'].includes(r.props.status);
  function summary(){
+   qualitySummary();
    const s=window.studioRegistry.snapshot(),recs=s.list,done=recs.filter(complete);
    const ids=ls=>new Set(ls.map(r=>s.productKey(r))).size;
    const images=ls=>new Set(ls.filter(r=>r.props.sceneId).map(r=>[r.props.satellite,r.props.sceneId,r.props.acquisitionTime].join('|'))).size;
@@ -7242,12 +7252,29 @@ function xlsxReport(rows){
      tx.oncomplete=()=>{db.close();ok(res.result)};tx.onabort=()=>{db.close();fail(tx.error)};
    };
  });
+ async function qualitySummary(){
+   try{
+     const batches=await storeOp('getAll'), latest=new Map();
+     for(const b of batches.sort((a,b)=>String(a.id).localeCompare(String(b.id))))for(const r of b.rows)latest.set(r.fileKey||r.name,r);
+     const list=[...latest.values()];
+     el('qcHistory6').innerHTML=metric('Assessed',list.length)+['PASS','FAIL','ERROR'].map(k=>metric(k,list.filter(r=>r.status===k).length)).join('');
+     el('qcHistoryList6').innerHTML=list.slice(-10).reverse().map(r=>item(r.name,r.status+' · '+(r.values||[]).map(digits).join(' / '))).join('');
+   }catch(e){put('qcHistoryList6','Local history unavailable: '+e.message)}
+ }
+ window.saveQualityAuto=async(row,file,settings,src)=>{
+   try{
+     const id=new Date().toISOString()+'-'+Math.random().toString(36).slice(2);
+     const record={...row,fileKey:JSON.stringify([file?.name,file?.size,file?.lastModified])};
+     await storeOp('put',{id,rows:[record],sources:src,fields:Object.fromEntries(fields().map(x=>[x.id,x.type==='checkbox'?x.checked:x.value])),title:row.name});
+     await qualitySummary();await history();
+   }catch(e){put('reportLog6','Auto-save failed: '+e.message)}
+ };
  const fields=()=>[...document.querySelectorAll('#qc [id^=report],#advice')].filter(x=>x.matches('input,select,textarea'));
  let saving=false;
  async function history(){
   try{
     const list=(await storeOp('getAll')).reverse();
-    el('saved6').innerHTML=list.map((b,i)=>item(b.title,time(b.id)+' · '+b.rows.length+' '+tr('images','ภาพ'),'<button class="secondary" data-restore="'+i+'">'+tr('Open','เปิด')+'</button><button class="secondary" data-remove="'+i+'">'+tr('Delete','ลบ')+'</button>')).join('')||empty(tr('Save a batch to reopen it here.','กดเก็บในเครื่องเพื่อเปิดผลภายหลัง'));
+    el('saved6').innerHTML=list.map((b,i)=>item(b.title,time(b.id.slice(0,24))+' · '+b.rows.length+' '+tr('images','ภาพ'),'<button class="secondary" data-restore="'+i+'">'+tr('Open','เปิด')+'</button><button class="secondary" data-remove="'+i+'">'+tr('Delete','ลบ')+'</button>')).join('')||empty(tr('Save a batch to reopen it here.','กดเก็บในเครื่องเพื่อเปิดผลภายหลัง'));
     for(const b of el('saved6').querySelectorAll('[data-restore]'))b.onclick=()=>{
       if(worker||saving||reportGenerating)return;
       if(rows.length&&!confirm(tr('Replace the current results in this tab?','แทนผลในแท็บนี้ด้วยผลที่เก็บไว้หรือไม่')))return;
@@ -7256,7 +7283,7 @@ function xlsxReport(rows){
       rows=record.rows;sources=record.sources;current=0;render();reports();put('reportLog6',tr('Restored results. Original TIFFs are needed to reprocess.','เปิดผลเดิมแล้ว หากประมวลผลซ้ำให้เลือก TIFF ต้นฉบับ'));
     };
     for(const b of el('saved6').querySelectorAll('[data-remove]'))b.onclick=async()=>{
-      if(confirm(tr('Delete this saved batch?','ลบผลที่เก็บไว้ชุดนี้หรือไม่'))){await storeOp('delete',list[b.dataset.remove].id);history()}
+      if(confirm(tr('Delete this saved batch?','ลบผลที่เก็บไว้ชุดนี้หรือไม่'))){await storeOp('delete',list[b.dataset.remove].id);history();qualitySummary()}
     };
   }catch(e){put('saved6',e.message)}
  }
@@ -7287,14 +7314,14 @@ function xlsxReport(rows){
  for(const [id,ref] of [['reportHtml6','print'],['reportCSV6','csv'],['reportJSON6','json']])el(id).onclick=()=>el(ref).click();
  el('excel6').onclick=()=>download(xlsxReport(rows),'THEOS_SR_QC.xlsx');
  new MutationObserver(()=>{put('reportLog6',el('reportMsg').textContent);reports()}).observe(el('reportMsg'),{childList:true,subtree:true});
- window.studioUpdate=()=>{if(!el('home').hidden||!el('registry').hidden)summary();if(!el('reports').hidden)reports()};
- for(const b of document.querySelectorAll('.tab'))b.addEventListener('click',()=>{window.studioUpdate();if(b.dataset.tab==='reports')history()});
+ window.studioUpdate=()=>{if(!el('home').hidden||!el('registry').hidden)summary();if(!el('qc').hidden)reports()};
+ for(const b of document.querySelectorAll('.tab'))b.addEventListener('click',()=>{window.studioUpdate();if(b.dataset.tab==='qc')history()});
  function hint(){
    const mode=el('qcNoDataRule').value;
    put('inventoryHint',mode==='fast'?tr('Estimated area includes black borders. QC still checks real data.','ค่าประมาณรวมขอบดำ คะแนนยังคำนวณจากข้อมูลจริง'):mode.startsWith('single:')?tr('A zero in this band is excluded even when other bands have data. Use Precision to confirm the footprint.','พิกเซลที่แบนด์นี้เป็นศูนย์ถูกตัดออก แม้แบนด์อื่นมีข้อมูล ใช้ Precision เพื่อยืนยันขอบเขต'):tr('Check the NoData tags and the selected bands.','ตรวจแท็ก NoData และแบนด์ที่ใช้'));
  }
  el('qcNoDataRule').addEventListener('change',hint);el('reset').addEventListener('click',hint);
- el('lang').addEventListener('change',()=>{window.studioUpdate();if(!el('reports').hidden)history();hint()});
+ el('lang').addEventListener('change',()=>{window.studioUpdate();if(!el('qc').hidden)history();hint()});
  el('routeButton').onclick=()=>el('endpointDialog').showModal();
  el('route6').onchange=()=>{put('routeButton',useServer()?'Server':'Local');put('pingMsg','');if(!useServer())el('key6').value=''};
  el('ping6').onclick=async()=>{

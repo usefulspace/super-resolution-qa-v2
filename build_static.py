@@ -37,3 +37,7 @@ with (p/'worker-bundle.js').open('a',encoding='utf-8') as f:
 research=join(['tiff.js','shapes.js','validity.js','raster.js','sr.js','sr-worker.js'])
 with (p/'worker-bundle.js').open('a',encoding='utf-8') as f:
     f.write("window.SR_SOURCE="+json.dumps("'use strict';\n"+research)+";\n")
+
+with (p/'worker-bundle.js').open('a',encoding='utf-8') as f:
+    source=join(['tiff.js','shapes.js','validity.js','raster.js'])+"\nself.onmessage=async({data:d})=>{try{const r=await openRaster(d.file);const raw=await previewRaster(r,d.bands,d.w,d.h);self.postMessage({raw},[raw.buffer]);}catch(e){self.postMessage({error:String(e.message||e)})}};"
+    f.write("window.CROP_PREVIEW_SOURCE="+json.dumps(source)+";\n")
