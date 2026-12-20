@@ -1,3 +1,4 @@
+import { validRule } from './validity.js';
 import { scanValid } from './footprint.js';
 import { coverage } from './coverage.js';
 import { scores } from './metrics.js';
@@ -89,13 +90,35 @@ export async function evaluate(file, settings, model, progress = () => {}) {
       if (seen.has(key)) continue;
       seen.add(key);
       // Compare to earlier accepted windows during this scan, so each valid pixel is counted once.
-      let checked = large || !inventory ? await scanValid(r, [x, y, cw, ch], null, false, () => {}, row.samples) : inventory,
-        valid = checked.pixels,
-        ratio = valid / (cw * ch);
+      let a,checked;
+      if(fast&&r.im&&!r.hasInternalMask&&r.n*cw*ch<=8*1024*1024){
+        // Reuse the decoded window for both validity and scoring.
+        const all=await read(r,x,y,cw,ch,Array.from({length:r.n},(_,i)=>i));
+        const keep=validRule(r);
+        const prior=row.samples.filter(s=>x<s.x+s.w&&s.x<x+cw&&y<s.y+s.h&&s.y<y+ch);
+        let pixels=0,overlap=0;
+        for(let i=0;i<cw*ch;i++){
+          if(!keep(all,i))continue;
+          pixels++;
+          if(prior.length){
+            const xx=x+i%cw,yy=y+Math.floor(i/cw);
+            for(const s of prior)if(xx>=s.x&&xx<s.x+s.w&&yy>=s.y&&yy<s.y+s.h){overlap++;break}
+          }
+        }
+        checked={pixels,evaluatedValidPixels:overlap};
+        if(pixels/(cw*ch)>=0.95){
+          if(bands.length===r.n&&bands.every((v,i)=>v===i))a=all;
+          else{
+            a=new all.constructor(cw*ch*bands.length);
+            for(let i=0,k=0;i<cw*ch;i++)for(let j=0;j<bands.length;j++)a[k++]=all[i*r.n+bands[j]];
+          }
+        }
+      }else checked=large||!inventory?await scanValid(r,[x,y,cw,ch],null,false,()=>{},row.samples):inventory;
+      const valid=checked.pixels,ratio=valid/(cw*ch);
       if (large && ratio < 0.95) continue;
       if (!large && ratio < 0.95) throw Error('Full-scene valid coverage below 95%; use a valid crop or sampling.');
       uniqueValid += valid - (checked.evaluatedValidPixels || 0);
-      let a = await read(r, x, y, cw, ch, bands);
+      a ??= await read(r, x, y, cw, ch, bands);
       let res = scores(a, cw, ch, bands.length, model);
       row.samples.push({ x, y, w: cw, h: ch, valid: ratio, ...res });
       row.errors.push(...res.errors);

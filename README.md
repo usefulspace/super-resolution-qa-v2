@@ -1,3 +1,25 @@
+# THEOS SR 6.4.0
+
+คลังภาพ → จับคู่ไฟล์ → เลือก TIFF → บันทึก Link กลาง เปิดตัวเลือกสร้าง JPG ไว้เพื่อใช้ภาพย่อเดิมหรือบันทึก JPEG ใน Archive อัตโนมัติ เปิดแท็บไว้จนเสร็จ รายการที่มีลิงก์แล้วกดสร้าง JPG ใน Archive ได้เลย ให้ทีมกดอัปเดต ใช้ผ่าน GitHub Pages พร้อมสิทธิ์เขียน Drive ไฟล์ใหญ่แบบไม่บีบอัดที่ไม่มี Overview ใช้แถวตัวอย่างสูงสุด 160 แถว หากเป็น TIFF บีบอัดหรือแบ่งไทล์ที่ไม่มี Overview ที่อ่านได้ ให้เพิ่ม JPG ชื่อเดียวกับ TIFF ใช้ภาพย่อเพื่อดูเท่านั้น
+
+Catalog → Link file → select the TIFF → Save shared link. Keep Create a shared JPG checked to reuse an existing preview or save a JPEG to Archive in the background. Keep this tab open. For existing links click Create shared JPG. Refresh Catalog on other devices. Use GitHub Pages with Drive write access. Large raw TIFFs use up to 160 sampled rows when no suitable overview exists. Large compressed or tiled files without usable overviews may require a matching JPG. JPEGs are for display only.
+
+Generated previews use THEOS_QL_&lt;Drive ID&gt;_&lt;version&gt;.jpg. No original file is overwritten. Background generation is capped at 48 MiB of reads. Test coverage uses virtual BigTIFF and mock Drive responses. Real browser and Drive integration pending.
+
+# THEOS SR 6.3.0
+
+Start in Prepare. Registry metrics and unique area moved to Coverage. Quality history and scores moved to Quality & Reports. IndexedDB THEOS6-QC v1 is unchanged. Keep the same browser profile and origin for saved records. Older browser scripts referencing the removed home tab are historical.
+
+# THEOS SR 6.2.0
+คู่มือฉบับย่ออยู่ต้น manual.html เปิด index.html หรือนำไฟล์ทั้งชุดขึ้น GitHub Pages โดยให้ index.html อยู่ที่ root ใช้ python build_static.py หลังแก้ source แล้วรัน npm test หลีกเลี่ยงการใช้ make_site.py ของรุ่นเก่าสร้างทับหน้าใหม่
+
+- Prepare → Quick GeoJSON ทำงานโดยไม่ต้องเปิด Preview การประมาณ Adaptive และ 4 มุมทำในเครื่อง
+- Auto ใช้ Exact เมื่อวาด AOI หรือตัดกรอบย่อย ใน Quick GeoJSON ตรวจคำในชื่อไฟล์ AOI, mask, crop, clip, subset, circle, polygon, cutline เท่านั้น ที่เหลือใช้ Adaptive เปลี่ยนเป็น Exact เองได้
+- Adaptive ใช้กรอบนอก แถวตัวอย่างอาจพลาดช่องว่าง ใช้ Exact และตรวจ NoData ก่อนลงทะเบียน เลือก Shape mask เพื่อให้ตรงรูป AOI
+- Fast QC เป็นค่าเริ่มต้น การนับพื้นที่ทั้งหมดเลือกได้ด้วย Precision ข้อมูล Quality ใน Dashboard เก็บเฉพาะเบราว์เซอร์
+- 82 Node tests passed. Test Kit synthetic original and SR x2 tested via bundled worker code in Node, equivalent scores in Fast and Precision. Exact valid counts 259952 / 1039808. Synthetic uncompressed 6144 × 6144 UInt16 4-band image with sloping borders, median of 3 runs for footprint processing excluding open, Adaptive 36 ms (65 rows, 36569358 estimated), Exact 461 ms (36574848 valid). Fast QC 5.13 s vs Precision 5.34 s in one run. Real imagery, browser UI, private server and Drive not verified. Legacy browser test scripts and documents below refer to earlier versions.
+
+## Historical notes for 6.1
 # THEOS SR • 6.1.0
 
 พอร์ทัลเตรียมภาพ ตรวจพื้นที่ซ้ำ ประเมินคุณภาพ และจัดการผลิตภัณฑ์ Super Resolution สำหรับทีม THEOS รุ่นนี้ต่อยอดจากชุด 5.2.0 Shared Catalog และอ่านทะเบียนรูปแบบเดิม พอร์ทัลเปิดเป็นภาษาอังกฤษและใช้ Local ก่อนทุกครั้ง

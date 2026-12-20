@@ -1818,3 +1818,10 @@ dialog::backdrop{background:#010b17be}
  .metric6 strong{font-size:24px}
 }
 
+
+.fold63{margin:10px 0 15px;border:1px solid var(--line,#9baebb55);border-radius:12px;background:var(--surface);padding:0 15px;min-width:0}
+.fold63>summary{padding:12px 0;font-size:14px;cursor:pointer;font-weight:700;color:var(--text)}
+.fold63[open]{padding-bottom:14px}
+.fold63 .metric6 strong{font-size:22px}
+.fold63 .mini6{overflow-wrap:anywhere}
+@media print{.fold63{display:none}}

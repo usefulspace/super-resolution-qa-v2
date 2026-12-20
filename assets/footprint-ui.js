@@ -1,10 +1,32 @@
 // Full-resolution scanning runs outside the UI thread. Local by default. Private mode confirms transfer per request.
+function sceneChoice(file,choice){
+  if(choice!=='auto')return choice;
+  return /(?:^|[^a-z0-9])(?:aoi|mask(?:ed)?|crop(?:ped)?|clip(?:ped)?|polygon|subset|cutline|circle)\d*(?=[^a-z]|$)/i.test(file.name)?'valid':'adaptive';
+}
+function cropChoice(){
+  if($('cropShape').value!=='rect')return 'valid';
+  const v=$('cropMethod').value;
+  if(v!=='auto')return v;
+  if(!r||coords().join()!==[0,0,r.w,r.h].join())return 'valid';
+  return sceneChoice(r.file,'auto');
+}
+window.cropAdvice=()=>{
+  const method=cropChoice(),rect=$('cropShape').value==='rect';
+  $('cropMethod').disabled=exporting||!rect;
+  $('followAOI').hidden=rect||exporting||$('maskMode').value==='mask';
+  $('methodHelp').textContent=!rect&&$('maskMode').value!=='mask'?tr('Exact rectangle. Choose Mask to follow your AOI.','ตรวจทั้งกรอบสี่เหลี่ยม เลือก Mask เพื่อตัดตาม AOI'):
+  method==='valid'?tr('Exact · checks pixels inside the crop.','Exact · ตรวจพิกเซลในกรอบตัด'):
+  method==='bounds'?tr('Planning only · includes NoData.','วางแผนเท่านั้น · รวม NoData'):
+  tr('Adaptive estimate · choose Exact for masks or registration.','Adaptive ประมาณขอบภาพ เลือก Exact ถ้ามี Mask หรือลงทะเบียน');
+};
+$('cropMethod').onchange=window.cropAdvice;
+$('followAOI').onclick=()=>{$('maskMode').value='mask';$('maskMode').onchange()};
 function scanFile(request, signal, progress = () => {}) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(new Blob([window.FOOTPRINT_SOURCE], { type: 'text/javascript' }));
     let task;
     try {
-      task = useServer()?serverWorker('footprint'):new Worker(url);
+      task = !request.planning && useServer()?serverWorker('footprint'):new Worker(url);
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -59,9 +81,19 @@ async function generateArea(src, box, shape, props, progress, signal) {
   let queue = [],
     completed = [],
     run = null;
-  const planning = () => $('fpKind').value === 'bounds';
+  const choice=file=>sceneChoice(file,$('fpKind').value);
+  const planning = () => !queue.some(f=>choice(f)==='valid') && !['auto','valid'].includes($('fpKind').value);
   function hint() {
-    $('fpNoData').disabled = $('fpRole').disabled = !!run || planning();
+    const kind=$('fpKind').value;
+    $('fpNoData').disabled=!!run||kind==='bounds';
+    $('fpRole').disabled=!!run||planning();
+    if(kind==='auto'||kind==='adaptive'){
+      const count=queue.filter(f=>choice(f)==='valid').length;
+      $('fpHint').textContent=(queue.length?'Adaptive × '+(queue.length-count)+'  ·  Exact × '+count+' — ':'')+
+        (kind==='auto'?tr('AOI, crop or mask names use Exact. Other files use Adaptive. ','ชื่อไฟล์ AOI, crop, mask ใช้ Exact ที่เหลือใช้ Adaptive '):'')+
+        tr('Adaptive runs locally and may fill holes. Choose Exact for irregular AOIs and registration.','Adaptive ทำในเครื่อง อาจรวมช่องว่างภายใน เลือก Exact สำหรับ AOI รูปร่างซับซ้อนหรือลงทะเบียน');
+      return;
+    }
     $('fpHint').textContent = planning()
       ? tr(
           'Includes black borders. Planning only, with no valid area or registration.',
@@ -177,7 +209,7 @@ async function generateArea(src, box, shape, props, progress, signal) {
           ' · ' +
           sizes(info.bytes),
       );
-    if(info?.estimate)line('div','≈ '+number(info.estimate.pixels)+' px · '+area(info.estimate.areaKm2)+tr(' · includes borders',' · รวมขอบดำ'),'fpValid');
+    if(info?.estimate?.rows){line('div','Adaptive · ≈ '+area(info.estimate.areaKm2)+' · '+number(info.estimate.rows)+tr(' rows sampled',' แถวตัวอย่าง'),'fpValid');if(info.estimate.gaps)line('small',tr('Gaps detected. Use Exact to exclude holes.','พบช่องว่าง ใช้ Exact เพื่อหักพื้นที่ภายใน'),'fpWarn')}else if(info?.estimate)line('div','≈ '+number(info.estimate.pixels)+' px · '+area(info.estimate.areaKm2)+tr(' · includes borders',' · รวมขอบดำ'),'fpValid');
     if (s) {
       line(
         'div',
@@ -201,14 +233,14 @@ async function generateArea(src, box, shape, props, progress, signal) {
           (s.crs ? 'EPSG:' + s.crs : '—'),
       );
       line('small', s.noDataRule + ' · ' + props.status);
-    } else if (fast && footprint) line('div', tr('Bounds only · planning', 'เฉพาะกรอบภาพ · วางแผน'), 'fpWarn');
+    } else if (fast && footprint) line('div', tr('Estimate · planning only', 'ค่าประมาณ · วางแผนเท่านั้น'), 'fpWarn');
     if (warning) line('div', warning, 'fpWarn');
     card.append(content);
     if (footprint) {
       completed.push(answer);
       const actions = document.createElement('div');
       actions.className = 'row';
-      const name = file.name.replace(/\.tiff?$/i, '') + (fast ? '_bounds' : '_valid_' + props.jobId.slice(-8));
+      const name = file.name.replace(/\.tiff?$/i, '') + (fast ? (info.estimate.rows?'_adaptive':'_bounds') : '_valid_' + props.jobId.slice(-8));
       actions.append(
         btn('GeoJSON', () => save(footprint, name), 'primary'),
         btn(tr('Coverage', 'ตรวจพื้นที่'), () => {
@@ -224,7 +256,7 @@ async function generateArea(src, box, shape, props, progress, signal) {
     const items = completed.map((a) => a.stats).filter(Boolean);
     const known = items.filter((a) => a.areaKm2 != null);
     $('fpSummary').textContent = items.length
-      ? tr('Exportable · ', 'ส่งออกได้ ') +
+      ? tr('Exact only · ', 'เฉพาะผล Exact ') +
         items.length +
         tr(' scenes · ', ' ภาพ · ') +
         number(items.reduce((n, s) => n + s.pixels, 0)) +
@@ -239,7 +271,7 @@ async function generateArea(src, box, shape, props, progress, signal) {
   $('fpAll').onclick = () =>
     save(
       { type: 'FeatureCollection', features: completed.flatMap((x) => x.footprint.features) },
-      completed[0].planning ? 'THEOS_planning_bounds' : 'THEOS_valid_footprints',
+      completed.some(a=>a.planning) ? 'THEOS_planning' : 'THEOS_valid_footprints',
     );
   $('fpStart').onclick = async () => {
     if (run || !queue.length) return;
@@ -260,7 +292,7 @@ async function generateArea(src, box, shape, props, progress, signal) {
     state();
     progress.value = 0;
     const mode = $('fpNoData').value,
-      fast = planning(),
+
       after = $('fpRole').value === 'sr';
     let totalVertices = 0,
       i = 0;
@@ -280,7 +312,8 @@ async function generateArea(src, box, shape, props, progress, signal) {
         };
         update(0);
         try {
-          const answer = await scanFile({ file, mode, props, planning: fast }, run.signal, update);
+          const method=choice(file),fast=method!=='valid';
+          const answer = await scanFile({ file, mode, props, adaptive:method==='adaptive', planning:fast }, run.signal, update);
           row(file, { ...answer, props, planning: fast });
           if (answer.footprint) {
             const g = answer.footprint.features[0].geometry;
@@ -337,7 +370,7 @@ async function generateArea(src, box, shape, props, progress, signal) {
     if (run) e.preventDefault();
   });
   $('fpCoverage').onclick = $('fpOpen').onclick = () => {
-    if (!queue.length && r?.im) {
+    if ((!queue.length || (queue.length===1 && queue[0]!==r?.file)) && r?.im) {
       $('fpNoData').value = $('cropNoDataRule').value;
       choose([r.file]);
     }

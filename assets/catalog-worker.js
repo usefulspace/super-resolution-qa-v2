@@ -1,15 +1,15 @@
 // One worker per TIFF. Main thread authorizes reads and owns cancellation.
 import { catalogRaster } from './catalog-preview.js';
-let deliver;
+let seq=0;const replies=new Map();
 function read(start, end) {
   return new Promise((resolve) => {
-    deliver = resolve;
-    self.postMessage({ type: 'read', start, end });
+    const id=++seq;replies.set(id,resolve);
+    self.postMessage({ type: 'read', id, start, end });
   });
 }
 self.onmessage = async ({ data }) => {
   if (data.type === 'bytes') {
-    deliver(data.blob);
+    const resolve=replies.get(data.id);replies.delete(data.id);resolve?.(data.blob);
     return;
   }
   try {

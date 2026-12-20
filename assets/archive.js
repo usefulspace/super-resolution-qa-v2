@@ -86,6 +86,7 @@ export function archivePreview(rec, index, file, relink = false) {
   const stem = file?.name.replace(/\.tiff?$/i, '');
   const unique = stem && index.stems.get(stem)?.length === 1;
   const keys = [];
+  if(file)keys.push('THEOS_QL_'+file.id+'_'+(file.version||file.modifiedTime||file.size));
   if (unique) keys.push(stem, file.name);
   // Never reuse an unrelated job thumbnail after the operator changed the file.
   if (rec && !relink)

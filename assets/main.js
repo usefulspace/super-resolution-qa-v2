@@ -232,6 +232,7 @@ function draw() {
       (g.projected && g.area ? ' · ' + ((n * g.area) / 1e6).toFixed(6) + ' km²' : '');
   }
   $('exportCrop').disabled = exporting || !valid;
+  window.cropAdvice?.();
   $('cropGeo').disabled = $('cropMap').disabled = exporting || !valid || !r.im;
   $('zoomLevel').textContent = Math.round(view.zoom * 100) + '%';
   $('finishPolygon').disabled = polygonDone || !validPolygon(points);
@@ -517,6 +518,7 @@ $('cropFile').onchange = async () => {
   lastValid = null;
   try {
     $('cropMsg').textContent = 'Reading TIFF header…';
+    $('cropFile').value='';
     cropPreviewCancel?.();
     $('exportCrop').disabled = $('cropGeo').disabled = $('cropMap').disabled = true;
     serial++;
@@ -700,7 +702,7 @@ $('reset').onclick = () => {
     seed: 42,
     bands: '1,2,3',
     required: 3,
-    qcNoDataRule: 'single:1',
+    qcNoDataRule: 'fast',
   }))
     $(k).value = v;
 };
@@ -783,6 +785,7 @@ function done() {
   worker = null;
   $('run').disabled = false;
   $('stop').disabled = true;
+  window.studioUpdate?.();
 }
 let runSeq = 0,
   reportGenerating = false;
@@ -828,7 +831,7 @@ $('run').onclick = async () => {
       if (d.type === 'model') sources = d.sources;
       else if (d.type === 'progress') $('status').textContent = d.i + 1 + '/' + d.total + ' · ' + d.name;
       else if (d.type === 'inventory') {
-        if(d.sampling){$('status').textContent='QC · '+d.name;$('progress').value=(d.i+0.85+0.15*d.ratio)/d.total;return}
+        if(d.sampling){$('status').textContent='QC · '+d.name;$('progress').value=(d.i+(settings.noDataMode==='fast'?d.ratio:0.85+0.15*d.ratio))/d.total;return}
         $('progress').value = (d.i + d.ratio * 0.85) / d.total;
         $('status').textContent =
           d.i +
@@ -842,7 +845,7 @@ $('run').onclick = async () => {
           d.name;
       } else if (d.type === 'row') {
         reportFiles.set(d.row, batch[d.i - 1]);
-        rows.push(d.row);
+        rows.push(d.row); window.studioUpdate?.();
         d.row.fileKey=JSON.stringify([batch[d.i-1]?.name,batch[d.i-1]?.size,batch[d.i-1]?.lastModified]);
         window.saveQualityAuto?.(d.row, batch[d.i - 1], settings, sources);
         $('progress').value = d.i / d.total;
@@ -1102,7 +1105,7 @@ $('csv').onclick = () => {
 $('json').onclick = () =>
   download(
     new Blob(
-      [JSON.stringify({ version: '6.0.0', sources, created: new Date().toISOString(), rows }, null, 2)],
+      [JSON.stringify({ version: '6.4.0', sources, created: new Date().toISOString(), rows }, null, 2)],
       { type: 'application/json' },
     ),
     'THEOS_SR_QC_audit.json',

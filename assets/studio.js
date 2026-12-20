@@ -7,17 +7,18 @@
  const item=(h,p,a='')=>'<div class="mini6"><div><b>'+esc(h)+'</b><small>'+esc(p)+'</small></div>'+a+'</div>';
  const empty=s=>'<p class="muted">'+esc(s)+'</p>';
  for(const b of document.querySelectorAll('[data-goto]'))b.onclick=()=>go(b.dataset.goto);
- el('homeConnect').onclick=()=>el('settingsOpen').click();
+ el('covRollup').ontoggle=()=>{if(el('covRollup').open)summary()};
  let unionKey='',task=null;
  const complete=r=>['Pending QC','QC Passed','QC Failed'].includes(r.props.status);
  function summary(){
-   qualitySummary();
+
    const s=window.studioRegistry.snapshot(),recs=s.list,done=recs.filter(complete);
    const ids=ls=>new Set(ls.map(r=>s.productKey(r))).size;
    const images=ls=>new Set(ls.filter(r=>r.props.sceneId).map(r=>[r.props.satellite,r.props.sceneId,r.props.acquisitionTime].join('|'))).size;
    const total=ls=>ls.reduce((sum,x)=>sum+(Number.isFinite(x.props.validAreaKm2)?x.props.validAreaKm2:0),0);
    const label=tr('Source scenes','ฉากต้นฉบับ'),short=tr('Registry jobs','งานในทะเบียน'),product=tr('Processed products','ผลิตภัณฑ์ที่ทำแล้ว');
    put('regCount',label+' '+images(s.shown)+' / '+images(recs)+'　·　'+short+' '+s.shown.length+' / '+recs.length+'　·　'+product+' '+ids(s.shown.filter(complete))+' / '+ids(done));
+   if(!el('covRollup').open&&!task)return;
    put('fresh',s.live?tr('Verified','ตรวจล่าสุด')+' · '+time(s.updated):tr('Online data unverified','ยังไม่ยืนยันข้อมูลออนไลน์'));
    el('summary6').innerHTML=metric(label,images(recs),short+' · '+recs.length)+
      metric(product,ids(done),tr('Known sum','พื้นที่ทราบค่า')+' · '+digits(total(done))+' km²')+
@@ -55,28 +56,35 @@
      tx.oncomplete=()=>{db.close();ok(res.result)};tx.onabort=()=>{db.close();fail(tx.error)};
    };
  });
- async function qualitySummary(){
+ function qualitySummary(batches){
    try{
-     const batches=await storeOp('getAll'), latest=new Map();
-     for(const b of batches.sort((a,b)=>String(a.id).localeCompare(String(b.id))))for(const r of b.rows)latest.set(r.fileKey||r.name,r);
-     const list=[...latest.values()];
-     el('qcHistory6').innerHTML=metric('Assessed',list.length)+['PASS','FAIL','ERROR'].map(k=>metric(k,list.filter(r=>r.status===k).length)).join('');
+     const latest=new Map();
+     for(const b of [...batches].sort((a,b)=>String(a.id).localeCompare(String(b.id))))for(const r of b.rows){const key=r.fileKey||r.name;latest.delete(key);latest.set(key,r)}
+     const list=[...latest.values()], valid=list.filter(r=>['PASS','FAIL'].includes(r.status));
+     const rate=valid.length?(100*valid.filter(r=>r.status==='PASS').length/valid.length).toFixed(1)+'%':'—';
+     el('qcHistory6').innerHTML=metric(tr('Assessed','ภาพทั้งหมด'),list.length)+
+       ['PASS','FAIL','ERROR'].map(k=>metric(k,list.filter(r=>r.status===k).length)).join('')+
+       metric(tr('Pass rate','อัตราผ่าน'),rate)+['NIQE','BRISQUE','PIQE'].map((k,i)=>{
+         const scores=valid.map(r=>r.values?.[i]).filter(Number.isFinite);
+         return metric(tr('Mean ','เฉลี่ย ')+k,scores.length?(scores.reduce((a,b)=>a+b,0)/scores.length).toFixed(3):'—');
+       }).join('');
      el('qcHistoryList6').innerHTML=list.slice(-10).reverse().map(r=>item(r.name,r.status+' · '+(r.values||[]).map(digits).join(' / '))).join('');
    }catch(e){put('qcHistoryList6','Local history unavailable: '+e.message)}
  }
+ let refreshTimer;
  window.saveQualityAuto=async(row,file,settings,src)=>{
    try{
      const id=new Date().toISOString()+'-'+Math.random().toString(36).slice(2);
      const record={...row,fileKey:JSON.stringify([file?.name,file?.size,file?.lastModified])};
      await storeOp('put',{id,rows:[record],sources:src,fields:Object.fromEntries(fields().map(x=>[x.id,x.type==='checkbox'?x.checked:x.value])),title:row.name});
-     await qualitySummary();await history();
+     clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{if(!el('qc').hidden)history()},300);
    }catch(e){put('reportLog6','Auto-save failed: '+e.message)}
  };
  const fields=()=>[...document.querySelectorAll('#qc [id^=report],#advice')].filter(x=>x.matches('input,select,textarea'));
  let saving=false;
  async function history(){
   try{
-    const list=(await storeOp('getAll')).reverse();
+    const list=(await storeOp('getAll')).reverse();qualitySummary(list);
     el('saved6').innerHTML=list.map((b,i)=>item(b.title,time(b.id.slice(0,24))+' · '+b.rows.length+' '+tr('images','ภาพ'),'<button class="secondary" data-restore="'+i+'">'+tr('Open','เปิด')+'</button><button class="secondary" data-remove="'+i+'">'+tr('Delete','ลบ')+'</button>')).join('')||empty(tr('Save a batch to reopen it here.','กดเก็บในเครื่องเพื่อเปิดผลภายหลัง'));
     for(const b of el('saved6').querySelectorAll('[data-restore]'))b.onclick=()=>{
       if(worker||saving||reportGenerating)return;
@@ -86,9 +94,9 @@
       rows=record.rows;sources=record.sources;current=0;render();reports();put('reportLog6',tr('Restored results. Original TIFFs are needed to reprocess.','เปิดผลเดิมแล้ว หากประมวลผลซ้ำให้เลือก TIFF ต้นฉบับ'));
     };
     for(const b of el('saved6').querySelectorAll('[data-remove]'))b.onclick=async()=>{
-      if(confirm(tr('Delete this saved batch?','ลบผลที่เก็บไว้ชุดนี้หรือไม่'))){await storeOp('delete',list[b.dataset.remove].id);history();qualitySummary()}
+      if(confirm(tr('Delete this saved batch?','ลบผลที่เก็บไว้ชุดนี้หรือไม่'))){await storeOp('delete',list[b.dataset.remove].id);history()}
     };
-  }catch(e){put('saved6',e.message)}
+  }catch(e){put('saved6',e.message);put('qcHistoryList6',e.message)}
  }
  el('keep6').onclick=async()=>{
    if(!rows.length||worker||reportGenerating||saving)return;
@@ -117,11 +125,11 @@
  for(const [id,ref] of [['reportHtml6','print'],['reportCSV6','csv'],['reportJSON6','json']])el(id).onclick=()=>el(ref).click();
  el('excel6').onclick=()=>download(xlsxReport(rows),'THEOS_SR_QC.xlsx');
  new MutationObserver(()=>{put('reportLog6',el('reportMsg').textContent);reports()}).observe(el('reportMsg'),{childList:true,subtree:true});
- window.studioUpdate=()=>{if(!el('home').hidden||!el('registry').hidden)summary();if(!el('qc').hidden)reports()};
+ window.studioUpdate=()=>{if(!el('registry').hidden)summary();if(!el('qc').hidden)reports()};
  for(const b of document.querySelectorAll('.tab'))b.addEventListener('click',()=>{window.studioUpdate();if(b.dataset.tab==='qc')history()});
  function hint(){
    const mode=el('qcNoDataRule').value;
-   put('inventoryHint',mode==='fast'?tr('Estimated area includes black borders. QC still checks real data.','ค่าประมาณรวมขอบดำ คะแนนยังคำนวณจากข้อมูลจริง'):mode.startsWith('single:')?tr('A zero in this band is excluded even when other bands have data. Use Precision to confirm the footprint.','พิกเซลที่แบนด์นี้เป็นศูนย์ถูกตัดออก แม้แบนด์อื่นมีข้อมูล ใช้ Precision เพื่อยืนยันขอบเขต'):tr('Check the NoData tags and the selected bands.','ตรวจแท็ก NoData และแบนด์ที่ใช้'));
+   put('inventoryHint',mode==='fast'?tr('Fast QC skips the area scan. Large images use five samples. Area includes NoData.','QC ด่วน ข้ามการนับพื้นที่ ภาพใหญ่ใช้ 5 กรอบตัวอย่าง พื้นที่รวม NoData'):mode.startsWith('single:')?tr('A zero in this band is excluded even when other bands have data. Use Precision to confirm the footprint.','พิกเซลที่แบนด์นี้เป็นศูนย์ถูกตัดออก แม้แบนด์อื่นมีข้อมูล ใช้ Precision เพื่อยืนยันขอบเขต'):tr('Check the NoData tags and the selected bands.','ตรวจแท็ก NoData และแบนด์ที่ใช้'));
  }
  el('qcNoDataRule').addEventListener('change',hint);el('reset').addEventListener('click',hint);
  el('lang').addEventListener('change',()=>{window.studioUpdate();if(!el('qc').hidden)history();hint()});
@@ -214,5 +222,5 @@
  el('saveSR').onclick=()=>download(result,result.name);
  el('compareSR').onclick=()=>{go('compare');load('beforeFile',input);load('afterFile',result)};
  el('assessSR').onclick=()=>{if(worker)return;go('qc');load('files',result)};
- hint();locks();go('home');
+ hint();locks();go('prep');
 })();

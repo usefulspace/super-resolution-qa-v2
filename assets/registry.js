@@ -138,11 +138,13 @@
     } catch { /* malformed or unavailable cache */ }
   }
   function expireSession() {
+    resetQL();
     clearTimeout(expiryTimer); token = null; expiresAt = 0; connected = false; updated = null;
     cache.clear(); linkCache.clear(); previewCache.clear(); releasePreviews(); stopScan(); linkChoice = null;
     overlap = null; lastMatches = []; renderRegistry();
   }
   function clearOnline() {
+    resetQL();
     cachedAt = null;
     try { localStorage.removeItem(snapshotKey); } catch {}
     clearTimeout(expiryTimer);
@@ -633,8 +635,7 @@
         fresh = new Map(),
         errs = [],
         geoFiles = files.filter((x) => /\.(geojson|json)$/i.test(x.name) && !isSharedLink(x));
-      const shared = await readSharedLinks(files, s);
-      const diff = await fetchChanges(
+      const [shared,diff] = await Promise.all([readSharedLinks(files,s),fetchChanges(
         geoFiles,
         cache,
         async (f) =>
@@ -643,7 +644,7 @@
             f.name,
           ),
         (i, n) => driveState('busy', tr('Reading registry ', 'กำลังอ่านทะเบียน ') + i + ' / ' + n),
-      );
+      )]);
       for (const rec of diff.records) {
         const old = fresh.get(rec.job);
         if (
@@ -847,8 +848,8 @@
     msg(
       detail.planning
         ? tr(
-            'Planning bounds include NoData. Use a full scan to register.',
-            'กรอบด่วนรวม NoData ต้องสแกนเต็มภาพก่อนลงทะเบียน',
+            'Estimated footprint may include NoData. Choose Exact to register.',
+            'ขอบเขตประมาณอาจรวม NoData ใช้ Exact ก่อนลงทะเบียน',
           )
         : tr(
             'Valid footprint ready. Verify scene, acquisition UTC and job ID in Details.',
@@ -900,6 +901,17 @@
       R('cropGeo').disabled = R('cropMap').disabled = R('exportCrop').disabled = R('cropFile').disabled = true;
       R('cropProgress').hidden = false;
       R('cropProgress').value = 0;
+      const method=typeof cropChoice==='function'?cropChoice():'valid';
+      if(method!=='valid'){
+        const props=cropMetadata(src.file.name,'SR-'+Date.now(),now());
+        say(method==='adaptive'?'Adaptive…':'4 corners…');
+        const answer=await scanFile({file:src.file,box,mode:src.noDataMode,props,planning:true,adaptive:method==='adaptive'},controller?.signal,v=>R('cropProgress').value=v);
+        if(toMap)R('footprintDialog').dispatchEvent(new CustomEvent('show-footprint',{detail:{...answer,planning:true,props}}));
+        else jsonDownload(answer.footprint,src.file.name.replace(/\.[^.]+$/,'')+'_'+method);
+        const a=answer.info.estimate.areaKm2;
+        say(method+' · '+(a==null?'':'≈ '+a.toFixed(6)+' km² · ')+tr('Planning only. Use Exact for registration.','วางแผนเท่านั้น ใช้ Exact เพื่อลงทะเบียน'));
+        return;
+      }
       let cached = cropCache;
       if (!cached || cached.src !== src || cached.key !== key) {
         say(tr('Scanning original pixels…', 'กำลังนับพิกเซลที่มีข้อมูล (ไม่รวม NoData)…'));
@@ -1866,7 +1878,8 @@
   async function renderTiff(file, signal, explicit, progress) {
     if (!window.CATALOG_WORKER_SOURCE) throw Error('BUILD');
     const size = Number(file.size);
-    let remaining = explicit ? 1024 ** 3 : 6 * 1024 ** 2,
+    const linked=explicit==='link';
+    let remaining = linked ? 48*1024**2 : explicit ? 1024 ** 3 : 6 * 1024 ** 2,
       reads = 0;
     if (!Number.isSafeInteger(size) || size < 16) throw Error('SIZE');
     const url = URL.createObjectURL(new Blob([window.CATALOG_WORKER_SOURCE], { type: 'text/javascript' }));
@@ -1891,14 +1904,15 @@
               end <= start ||
               end > size ||
               end - start > remaining ||
-              ++reads > 12
+              ++reads > (linked?180:12)
             )
               throw Error('BUDGET');
+            if(linked){remaining-=end-start;progress(reads)}
             const isRange = start !== 0 || end !== size;
             const res = await mediaForPreview(file, signal, isRange ? [start, end] : null, explicit);
-            const blob = await readPreviewBytes(res, start, end, size, remaining, explicit ? progress : undefined);
-            remaining -= blob.size;
-            if (!signal.aborted) worker.postMessage({ type: 'bytes', blob });
+            const blob = await readPreviewBytes(res, start, end, size, linked?end-start:remaining, explicit&&!linked ? progress : undefined);
+            if(!linked)remaining -= blob.size;
+            if (!signal.aborted) worker.postMessage({ type: 'bytes', id:data.id, blob });
           } catch (err) {
             reject(err);
           }
@@ -1950,8 +1964,8 @@
           'p',
           'muted',
           tr(
-            'Central portion only. Use Full scene on the card to view the entire image.',
-            'ตัวอย่างเฉพาะส่วนกลาง กดดูเต็มฉากที่การ์ดเพื่อดูภาพทั้งหมด',
+            'Center detail only. Create a shared JPG for a scene preview.',
+            'ตัวอย่างเฉพาะส่วนกลาง สร้าง JPG ใน Archive เพื่อดูภาพรวม',
           ),
         ),
       );
@@ -2041,7 +2055,7 @@
     const stamp = previewKey(file, thumb),
       size = Number(file?.size),
       large = size > 6 * 1024 ** 2;
-    const mayLoad = large && size <= 1024 ** 3;
+    const mayLoad = large && size <= 16 * 1024 ** 2;
     const alive = () => id === renderId && stage.isConnected && authenticated() && updated;
     const saveName =
       file && index.stems.get(file.name.replace(/\.tiff?$/i, ''))?.length === 1
@@ -2165,7 +2179,7 @@
             try {
               value = await jpegForPreview(thumb, ctrl.signal);
             } catch (e) {
-              if (!file || ['HTTP_401', 'HTTP_429'].includes(e.message)) throw e;
+              throw e;
             }
           }
           if (!current()) return;
@@ -2195,6 +2209,10 @@
       if (explicit) previewQueue.unshift(task);
       else previewQueue.push(task);
       loadNext();
+    }
+    if(!thumb&&!previewCache.has(stamp)){
+      stage.append(button(tr('Preview','ดูภาพตัวอย่าง'),()=>start(),'previewAction'));
+      return stage;
     }
     stage.loadThumb = () => start();
     if (observer) observer.observe(stage);
@@ -2313,6 +2331,8 @@
         ),
       );
     downloadControls(actions, a);
+    if(a.file&&a.state==='ready'&&authenticated()&&updated&&!archivePreview(null,index,a.file,true))
+      actions.append(button(tr('Create shared JPG','สร้าง JPG ใน Archive'),()=>queueQL(a.file),'secondary'));
     if (rec && authenticated() && updated) {
       actions.append(
         button(
@@ -2434,6 +2454,78 @@
     }
     for (let [rec, a] of entries.slice(0, catLimit)) grid.append(catalogCard(rec, a));
   }
+  const qlActive=new Map();
+  let qlTail=Promise.resolve();
+  function resetQL(){
+    for(const c of qlActive.values())c.abort();
+    qlActive.clear();R('qlTasks').replaceChildren();
+  }
+  async function uploadQL(folder,name,blob,signal){
+    if(blob.type!=='image/jpeg'||blob.size>5000000||!safeId(folder))throw Error('Invalid JPEG or Archive');
+    const boundary='ql_'+crypto.randomUUID();
+    const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',
+      JSON.stringify({name,mimeType:'image/jpeg',parents:[folder]}),'\r\n--'+boundary+'\r\nContent-Type: image/jpeg\r\n\r\n',blob,'\r\n--'+boundary+'--\r\n']);
+    const response=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,size,version,modifiedTime,mimeType,capabilities(canDownload)',{
+      method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body,signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])});
+    if(!response.ok)throw Error('Archive HTTP '+response.status);
+    const out=await response.json();
+    if(!out.id||out.name!==name)throw Error('Refresh Archive');
+    return out;
+  }
+  function queueQL(file){
+    if(!file||qlActive.has(file.id))return;
+    const ctrl=new AbortController(),s=activeSettings,session=token;
+    const row=el('div','row note'),label=el('span','');
+    const show=text=>label.textContent=file.name+' · '+text;
+    show(tr('Quicklook queued','รอสร้างภาพย่อ'));
+    row.append(label,button(tr('Cancel','ยกเลิก'),()=>ctrl.abort(),'tertiary'));
+    R('qlTasks').append(row);
+    qlActive.set(file.id,ctrl);
+    const check=()=>{
+      ctrl.signal.throwIfAborted();
+      if(!authenticated()||session!==token||!updated||scopeKey(activeSettings)!==scopeKey(s)||
+        previewKey(file,null)!==previewKey(index.ids.get(file.id),null))throw Error('Refresh Catalog');
+    };
+    const run=async()=>{
+      let value;
+      try{
+        check();
+        if(archivePreview(null,index,file,true)){show(tr('Existing Quicklook reused','ใช้ภาพย่อเดิมแล้ว'));return}
+        if(file.capabilities?.canDownload!==true)throw Error('Drive access denied');
+        show(tr('Creating Quicklook…','กำลังสร้างภาพย่อ…'));
+        value=await renderTiff(file,ctrl.signal,'link',n=>show(tr('Reading samples · ','อ่านข้อมูลตัวอย่าง · ')+n));
+        check();
+        if(!['sampled','overview','tiff'].includes(value.kind))throw Error('Incomplete view');
+        const name='THEOS_QL_'+file.id+'_'+(file.version||file.modifiedTime||file.size)+'.jpg';
+        const query="'"+s.arc+"' in parents and trashed=false and name='"+name.replace(/'/g,"\\'")+"'";
+        const match=await (await driveGet('files',{q:query,fields:'files(id,name,size,version,modifiedTime,mimeType,capabilities(canDownload)),incompleteSearch,nextPageToken',supportsAllDrives:'true',includeItemsFromAllDrives:'true',pageSize:'2'})).json();
+        check();
+        if(match.incompleteSearch||match.nextPageToken||match.files?.length>1)throw Error('Check duplicate JPGs');
+        show(tr('Saving JPEG…','กำลังบันทึก JPEG…'));
+        const out=match.files?.[0]||await uploadQL(s.arc,name,value.blob,ctrl.signal);
+        check();
+        if(out.name!==name||!out.id||out.capabilities?.canDownload!==true)throw Error('Check Archive access');
+        if(!archive.some(a=>a.id===out.id))archive.push(out);
+        index=tiffIndex(archive);
+        remember(previewKey(file,out),{kind:'quicklook',blob:value.blob});
+        persistCatalog();
+        show(tr('Quicklook ready · ','ภาพย่อพร้อม · ')+Math.ceil(value.blob.size/1024)+' KB');
+        if(!R('catalog').hidden)renderCatalog();
+      }catch(e){
+        show(ctrl.signal.aborted?tr('Quicklook cancelled','ยกเลิกการสร้างภาพย่อ'):tr('Quicklook failed. Link retained. ','สร้างภาพย่อไม่สำเร็จ ลิงก์ยังอยู่ ')+e.message+
+          tr(' · Add a matching JPG to Archive or retry.',' · เพิ่ม JPG ชื่อเดียวกับ TIFF ใน Archive หรือลองใหม่'));
+        if(!ctrl.signal.aborted){
+          row.append(button(tr('Retry','ลองใหม่'),()=>{row.remove();queueQL(index.ids.get(file.id))}));
+          if(value)row.append(button(tr('Save JPG','บันทึก JPG'),()=>{if(authenticated()&&session===token)download(value.blob,file.name.replace(/\.tiff?$/i,'')+'.jpg')}));
+        }
+      }finally{
+        if(qlActive.get(file.id)===ctrl)qlActive.delete(file.id);
+        row.children[1]?.remove();
+        row.append(button('×',()=>row.remove(),'tertiary'));
+      }
+    };
+    qlTail=qlTail.then(run,run);
+  }
   function openPicker(rec, a) {
     linkChoice = { rec, id: '', preferred: new Set((a.choices || []).map((f) => f.id)) };
     R('pickJob').textContent =
@@ -2491,6 +2583,7 @@
   R('saveLink').onclick = async () => {
     if (!linkChoice || busy) return;
     const { rec, id } = linkChoice;
+    const makeQL=R('linkQL').checked;
     if (!authenticated() || !updated || !index.ids.has(id) || !remote.has(rec.job))
       return (R('pickMsg').textContent = tr('Reconnect, refresh and select a registered job first.', 'เชื่อมต่อ อัปเดต และเลือกงานใน Registry ก่อน'));
     busy = true; lockDrive(true); R('saveLink').disabled = true;
@@ -2500,6 +2593,7 @@
       persistCatalog();
       if (focusId === rec.job) R('regAsset').value = id;
       R('chooser').close(); linkChoice = null; renderCatalog();
+      if(makeQL)queueQL(index.ids.get(id));
       R('catSync').textContent = tr('Shared link saved to Registry. Other users can refresh Catalog.', 'บันทึก Link กลางแล้ว ผู้ใช้อื่นกดอัปเดต Catalog ได้');
     } catch (e) {
       R('pickMsg').textContent = e.message;

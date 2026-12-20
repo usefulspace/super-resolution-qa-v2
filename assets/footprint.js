@@ -349,8 +349,67 @@ export function makeFootprint(r, scan, props = {}) {
     validAreaKm2: scan.areaKm2,
     pixelAreaM2: scan.pixelAreaM2,
     sourceEPSG: scan.crs,
-    footprintMethod: 'valid-pixel-edges',
+    grossAreaKm2:scan.pixelAreaM2==null?null:scan.gridPixels*scan.pixelAreaM2/1e6, footprintMethod: 'valid-pixel-edges',
     pixelCountVerified: true,
   };
   return { type: 'FeatureCollection', features: [{ type: 'Feature', properties, geometry }] };
+}
+
+// A planning envelope only. Sample midpoints and split when a side bends
+// or a row changes between empty and occupied.
+export async function adaptiveEnvelope(r, box, props, progress=()=>{}) {
+  if(r.hasInternalMask) throw Error('Internal mask unsupported. Convert to alpha or explicit NoData.');
+  const [x,y,w,h]=box, policy=validityPolicy(r), ok=validRule(r);
+  if(w*r.n>16777216) throw Error('Scanline too wide. Split the scene.');
+  const bands=Array.from({length:r.n},(_,i)=>i), memo=new Map();
+  let gaps=false;
+  async function edge(j){
+    if(memo.has(j))return memo.get(j);
+    const a=await read(r,x,y+j,w,1,bands);
+    let l=0,u=w;
+    while(l<u&&!ok(a,l))l++;
+    while(u>l&&!ok(a,u-1))u--;
+    if(!gaps)for(let i=l+1;i<u-1;i++)if(!ok(a,i)){gaps=true;break}
+    const v=l<u?[x+l,x+u]:null;
+    memo.set(j,v);return v;
+  }
+  async function refine(a,b){
+    if(b-a<2)return;
+    const m=Math.floor((a+b)/2), A=await edge(a), M=await edge(m), B=await edge(b);
+    if(!A&&!B&&!M)return;
+    if(A&&B&&M&&M.every((v,i)=>Math.abs(v-A[i]-(B[i]-A[i])*(m-a)/(b-a))<=1))return;
+    await refine(a,m);await refine(m,b);
+  }
+  const step=Math.max(2,Math.min(200,Math.ceil(h/32)));
+  await edge(0);
+  for(let a=0;a<h-1;a+=step){
+    const b=Math.min(h-1,a+step);
+    await edge(b);await refine(a,b); progress(b/h);
+  }
+  const nodes=[...memo].sort((a,b)=>a[0]-b[0]);
+  const rects=[];let pixels=0;
+  function add(j,l,u){
+    const prev=rects.at(-1);
+    if(prev&&prev[0]===l&&prev[2]===u&&prev[3]===y+j)prev[3]++;
+    else rects.push([l,y+j,u,y+j+1]);
+    pixels+=u-l;
+    if(rects.length>160000)throw Error('Complex outline. Split into smaller AOIs.');
+  }
+  for(let i=0;i<nodes.length;i++){
+    const [a,A]=nodes[i];if(!A)continue;
+    add(a,...A);
+    const next=nodes[i+1];if(!next||!next[1])continue;
+    const [b,B]=next;
+    for(let j=a+1;j<b;j++)add(j,...A.map((v,k)=>Math.round(v+(B[k]-v)*(j-a)/(b-a))));
+  }
+  if(!pixels)throw Error('No data on sampled rows. Try Exact / ไม่พบข้อมูลในแถวตัวอย่าง ลองใช้ Exact');
+  const c=coverage(r), area=c.pixelAreaM2;
+  const fc=makeFootprint(r,{rects,pixels},{});
+  fc.features[0].properties={
+    sourceFilename:r.file.name,sceneId:props.sceneId,satellite:props.satellite,acquisitionTime:props.acquisitionTime,
+    cropPixelWindow:box,footprintMethod:'adaptive-row-envelope',planningOnly:true,pixelCountVerified:false,
+    metadataVerified:false,validPixels:null,validAreaKm2:null,estimatedPixels:pixels,
+    estimatedAreaKm2:area==null?null:pixels*area/1e6,grossAreaKm2:area==null?null:w*h*area/1e6,
+    noDataRule:policy.rule,sampledRows:memo.size,sourceEPSG:c.crs,internalGapsObserved:gaps};
+  return fc;
 }

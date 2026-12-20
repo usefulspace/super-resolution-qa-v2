@@ -1,5 +1,7 @@
 // Bilingual, local contextual help. No changes to calculation or input values.
 export const parameterHints={
+linkQL:['After saving the link, reuse a matching image or create a small JPEG in the Archive folder.','หลังบันทึกลิงก์ ระบบจะใช้ภาพย่อที่มีอยู่หรือสร้าง JPEG ขนาดเล็กในโฟลเดอร์ Archive'], 
+cropMethod:['Auto estimates full scenes and scans cropped areas. Select Exact for registration.','Auto ประมาณภาพเต็มและตรวจกรอบตัดจริง เลือก Exact เพื่อลงทะเบียน'],
 srMethod:['Choose interpolation or load trained weights.','เลือกวิธีประมาณค่าหรือโมเดลที่ฝึกแล้ว'],
 dataset6:['Root of the restricted six-folder dataset.','ใช้โฟลเดอร์แม่ที่มีชุดฝึกครบทั้งหกโฟลเดอร์'],
 route6:['Local is the default. Send only approved TIFFs to your own server.','ค่าเริ่มต้นคำนวณในเครื่อง ส่งเฉพาะภาพที่ได้รับอนุญาต'],
@@ -10,7 +12,7 @@ fpNoData:["Single checks the selected band. Precision excludes all-zero data ban
 cropNoDataRule:["Single checks the selected band. Precision excludes all-zero data bands including NIR. A nonzero NoData tag takes priority. Tags only keeps untagged zeros.","THEOS ตัดพิกเซลที่ทุกแบนด์รวม NIR เป็นศูนย์ ถ้าไฟล์กำหนด NoData ค่าอื่นจะใช้ค่าที่กำหนดก่อน เลือกเฉพาะค่าที่ระบุในไฟล์เพื่อเก็บศูนย์ที่ไม่มีแท็ก"],
 qcNoDataRule:["Fast estimates the full grid including borders. Single checks the selected band. Precision excludes all-zero data bands including NIR. A nonzero NoData tag takes priority. Tags only keeps untagged zeros.","THEOS ตัดพิกเซลที่ทุกแบนด์รวม NIR เป็นศูนย์ ถ้าไฟล์กำหนด NoData ค่าอื่นจะใช้ค่าที่กำหนดก่อน เลือกเฉพาะค่าที่ระบุในไฟล์เพื่อเก็บศูนย์ที่ไม่มีแท็ก"],
 
-fpKind:['Full scan traces valid pixel edges. Fast bounds reads the corners for planning only.','สแกนเต็มภาพเพื่อตัดขอบดำ กรอบด่วนใช้วางแผนและรวมพื้นที่ไม่มีข้อมูล'],
+fpKind:['Adaptive samples outer edges. Exact traces valid pixels. Corners include the full grid.','สแกนเต็มภาพเพื่อตัดขอบดำ กรอบด่วนใช้วางแผนและรวมพื้นที่ไม่มีข้อมูล'],
 fpRole:['Source creates a Reserved draft. SR output creates a Pending QC draft linked by filename.','ภาพต้นฉบับสร้างร่างจองพื้นที่ ผลลัพธ์ SR สร้างร่างรอตรวจ QC พร้อมชื่อไฟล์ในคลัง'],
 
 budget:["Optional area budget to compare against the per-job sum. Local only.","ใส่โควตาพื้นที่เพื่อเทียบกับผลรวมรายงาน เก็บเฉพาะในหน้าต่างนี้"],

@@ -1,6 +1,6 @@
 import { coverage } from './coverage.js';
 import { openRaster, preflight } from './raster.js';
-import { scanValid, makeFootprint, pixelToLonLat } from './footprint.js';
+import { adaptiveEnvelope, scanValid, makeFootprint, pixelToLonLat } from './footprint.js';
 
 self.onmessage = async ({ data }) => {
   try {
@@ -23,13 +23,19 @@ self.onmessage = async ({ data }) => {
       bytes: file.size,
       checks: await preflight(image),
     };
-    if (planning) {
+    if(data.adaptive){
+      footprint=await adaptiveEnvelope(image,box,meta,v=>{
+        const pct=Math.floor(v*100);if(last!==pct){last=pct;self.postMessage({progress:v})}
+      });
+      const p=footprint.features[0].properties;
+      info.estimate={pixels:p.estimatedPixels,areaKm2:p.estimatedAreaKm2,rows:p.sampledRows,gaps:p.internalGapsObserved};
+    } else if (planning) {
       const m2=coverage(image).pixelAreaM2;info.estimate={pixels:w*h,areaKm2:m2==null?null:w*h*m2/1e6};
       const rect = [x, y, x + w, y + h];
       const feature = makeFootprint(image, { rects: [rect], pixels: w * h }, {}).features[0];
       feature.properties = {
         sourceFilename: file.name,
-        planningOnly: true,estimatedPixels:w*h,estimatedAreaKm2:info.estimate.areaKm2,
+        planningOnly: true,validPixels:null,validAreaKm2:null,pixelCountVerified:false,estimatedPixels:w*h,estimatedAreaKm2:info.estimate.areaKm2,
         sceneId: meta.sceneId,
         satellite: meta.satellite,
         acquisitionTime: meta.acquisitionTime,

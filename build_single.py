@@ -12,7 +12,7 @@ def inline_file(path):
 assets=Path('assets')
 out=Path('dist')
 out.mkdir(exist_ok=True)
-page=Path('index.html').read_text(encoding='utf-8').replace('?v=600"','"')
+page=Path('index.html').read_text(encoding='utf-8').replace('?v=640"','"')
 for sheet in ['style.css','v5.css']:
     style=(assets/sheet).read_text(encoding='utf-8')
     style=re.sub(r'url\(([^)]+)\)',lambda m:'url("'+inline_file(assets/m.group(1).strip('"\' '))+'")',style)

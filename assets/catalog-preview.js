@@ -7,7 +7,7 @@ export const fullTiffBytes = 1024 * MIB;
 
 // A seekable Blob facade for the existing TIFF decoder. Only cache a small number
 // of requested regions. TIFF offsets and the end passed to slice are exclusive.
-export function rangedTiff(size, read) {
+export function rangedTiff(size, read, budget=autoTiffBytes, maxReads=12) {
   let parts = [],
     used = 0,
     count = 0;
@@ -16,7 +16,7 @@ export function rangedTiff(size, read) {
     const cached = parts.find((p) => a >= p.start && b <= p.end);
     if (cached) return cached.blob.slice(a - cached.start, b - cached.start);
     const end = hint ? Math.min(size, Math.max(a + 32768, b)) : b;
-    if (count >= 12 || used + end - a > autoTiffBytes) throw Error('BUDGET');
+    if (count >= maxReads || used + end - a > budget) throw Error('BUDGET');
     count++;
     used += end - a;
     const blob = await read(a, end);
@@ -26,7 +26,7 @@ export function rangedTiff(size, read) {
   }
   return {
     size,
-    available: () => autoTiffBytes - used,
+    available: () => budget - used,
     prefetch: (a, b) => get(a, b),
     slice: (a, b) => ({ arrayBuffer: async () => (await get(a, b, b - a < 512 && a === 0)).arrayBuffer() }),
   };
@@ -108,8 +108,18 @@ async function rawRows(input, info, box, width, height) {
       throw Error('BOUNDS');
     spans.push([begin, end]);
   }
-  if (input.prefetch)
+  if (input.prefetch && !input.sparse)
     await input.prefetch(Math.min(...spans.map((s) => s[0])), Math.max(...spans.map((s) => s[1])));
+  if(input.sparse){
+    let pos=0;
+    async function next(){
+      while(pos<spans.length){
+        const i=pos++;
+        await input.prefetch(...spans[i]);
+      }
+    }
+    await Promise.all([next(),next(),next()]);
+  }
   const raw = new Float32Array(height * width * bands.length);
   for (let j = 0; j < height; j++) {
     const dv = new DataView(await input.slice(...spans[j]).arrayBuffer());
@@ -126,7 +136,13 @@ async function rawRows(input, info, box, width, height) {
 }
 async function sampleTiff(input, info, box, kind) {
   const { im, bands, n, tw, th, planar, b, fd } = info;
-  const [width, height] = outputSize(box[2] - box[0], box[3] - box[1]);
+  let [width, height] = outputSize(box[2] - box[0], box[3] - box[1]);
+  if(input.sparse){
+    height=Math.min(height,160,Math.floor(input.available()/(info.w*n*b)));
+    if(height<24)throw Error('BUDGET');
+    width=Math.max(1,Math.round(height*info.w/info.h));
+    if(width>520)throw Error('LAYOUT');
+  }
   let pixels;
   if (info.raw) pixels = await rawRows(input, info, box, width, height);
   else {
@@ -150,9 +166,10 @@ async function sampleTiff(input, info, box, kind) {
 }
 export async function catalogRaster(size, read, explicit = false) {
   if (!Number.isSafeInteger(size) || size < 16) throw Error('SIZE');
-  if (explicit && size > fullTiffBytes) throw Error('LIMIT');
-  const partial = !explicit && size > autoTiffBytes;
-  const input = partial ? rangedTiff(size, read) : await read(0, size);
+  const link=explicit==='link';
+  if (!link && explicit && size > fullTiffBytes) throw Error('LIMIT');
+  const partial = link ? size>16*MIB : !explicit && size > autoTiffBytes;
+  const input = partial ? (link?rangedTiff(size,read,48*MIB,180):rangedTiff(size, read)) : await read(0, size);
   if (input.size !== size) throw Error('TRUNCATED');
   const tiff = await fromBlob(input, { preview: true }),
     primary = describeTiff(await tiff.getImage(0));
@@ -196,6 +213,11 @@ export async function catalogRaster(size, read, explicit = false) {
   }
   if (!partial) return sampleTiff(input, primary, [0, 0, w, h], 'tiff');
 
+  if(link){
+    if(!raw)throw Error('NEED_OVERVIEW');
+    input.sparse=true;
+    return sampleTiff(input,primary,[0,0,w,h],'sampled');
+  }
   // Large non-pyramidal TIFF. Fetch a genuine central detail with one contiguous
   // byte range for normal, uncompressed THEOS strips. Never present it as a scene.
   if (raw) {
